@@ -1,0 +1,37 @@
+name: iPerfeQT folder, daily
+on:
+  schedule:
+    - cron: '0 3 * * *'     # once a day, 03:00 UTC (08:30 IST)
+  workflow_dispatch:        # "Run workflow" button
+permissions:
+  checks: write             # lets the report step add the test results to the run
+  contents: read
+concurrency:
+  group: iperfeqt-folder
+  cancel-in-progress: false
+jobs:
+  iperfeqt-folder:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Start the iPerfeQT folder CI job
+        run: curl -fsS -X POST "${{ secrets.IPERFEQT_FOLDER_TRIGGER_URL }}"
+      - name: Wait for the run and fetch the iPerfeQT results
+        run: |
+          sleep 60   # let the new run become the newest one before reading its status
+          until [ "$(curl -fsS "${{ secrets.IPERFEQT_FOLDER_RESULTS_URL }}/status.json" | jq -r .finished)" = "true" ]; do sleep 30; done
+          curl -fsS "${{ secrets.IPERFEQT_FOLDER_RESULTS_URL }}/status.json" | jq '{status, finished}'
+          curl -fsS "${{ secrets.IPERFEQT_FOLDER_RESULTS_URL }}/junit.xml"    -o iperfeqt-junit.xml
+          curl -fsS "${{ secrets.IPERFEQT_FOLDER_RESULTS_URL }}/summary.html" -o iperfeqt-summary.html
+      - name: Publish the iPerfeQT results
+        if: always()
+        uses: mikepenz/action-junit-report@v4
+        with:
+          report_paths: iperfeqt-junit.xml
+          fail_on_failure: true
+      - name: Keep the summary
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: iperfeqt-folder-summary
+          path: iperfeqt-summary.html
